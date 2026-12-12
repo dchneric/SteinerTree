@@ -94,12 +94,13 @@ std::vector<V3> Generate(int layout, int count, bool is3D, double aspect, std::m
 
     case LadderCube:
         if (!is3D) {
-            // Two parallel rows: the classic "ladder" whose Steiner tree is a zigzag of 120-degree joints.
-            int half = std::max(1, count / 2);
+            // Two parallel rows with square cells: the classic "ladder", whose Steiner
+            // tree zigzags between the rows through 120-degree joints.
+            int half = std::max(2, count / 2);
+            double s = std::min(1.8 * ax / (half - 1), 0.6);
             for (int i = 0; i < count; ++i) {
-                int row = i < half ? 0 : 1, k = row == 0 ? i : i - half, n = row == 0 ? half : count - half;
-                double x = n > 1 ? -ax * 0.9 + 1.8 * ax * k / (n - 1) : 0.0;
-                p.push_back(V3(x, row == 0 ? -0.35 : 0.35, 0));
+                int row = i < half ? 0 : 1, k = row == 0 ? i : i - half;
+                p.push_back(V3((k - (half - 1) * 0.5) * s, row == 0 ? -0.5 * s : 0.5 * s, 0));
             }
         } else {
             // The 8 cube corners first, then points spread along the 12 edges.
