@@ -59,65 +59,92 @@ A prebuilt `SteinerTree.exe` is on the
 The chart in the corner tracks tree length (dashed line: MST length) or total
 film area (dashed line: the area if every bubble were a separate sphere).
 
-## The Steiner tree heuristic (`sim/SteinerSolver`)
+## How it works
 
-1. **Grow the MST.** Its edges are added shortest first, as in Kruskal's
-   algorithm.
-2. **Relax.** Each Steiner point takes damped Weiszfeld steps towards the
-   Fermat–Torricelli point of its neighbours.
-3. **Sprout.** Where two edges meet at less than 120°, at a terminal or at a
-   Steiner point of degree 4 or more, a new Steiner point is inserted and
-   grows outwards.
-4. **Collapse.** A Steiner point that reaches a neighbour merges into it. One
-   left with fewer than three edges is removed.
-5. **Topology search.** When the tree stops changing, the solver cuts a random
-   edge (longer edges are likelier). It reconnects the two parts by one of
-   their three shortest links, re-optimises, and keeps the change only if the
-   tree is shorter. This escapes local minima.
+The full write-up, with every parameter, its limits and the references, is in
+**[docs/ALGORITHMS.md](docs/ALGORITHMS.md)**. In short:
 
-At convergence every Steiner point has three edges at 120°. The panel shows
-the smallest Steiner angle, and the ratio of tree length to MST length (it is
-never below √3/2 ≈ 0.866).
+### Steiner tree optimisation (`src/sim/SteinerSolver.cpp`)
 
-## The bubble model (`sim/BubbleCluster`, `render/Shaders.cpp`)
+A heuristic local search, animated step by step:
 
-Each bubble *i* is a sphere with the normalised function
-`f_i(x) = (|x − c_i|² − r_i²) / r_i`. A point belongs to the bubble with the
-smallest negative `f`, or to the air when every `f_i` is positive. So every
-film is a sphere:
+1. **MST.** Start from the minimum spanning tree (Prim), grown shortest edge
+   first like Kruskal's algorithm.
+2. **Relax.** Steiner points take damped Gauss–Seidel **Weiszfeld** steps
+   towards the Fermat–Torricelli point of their neighbours.
+3. **Sprout.** Wherever two edges meet at less than 120°, a new Steiner point
+   is inserted and grows outwards.
+4. **Collapse.** A Steiner point that reaches a neighbour merges into it, and
+   one left with fewer than three edges is removed.
+5. **Topology search.** Cut a length-weighted random edge, reconnect the two
+   parts by one of their three shortest links, re-optimise, and keep the
+   change only if the tree is shorter.
 
-- the outer films are `f_i = 0`;
-- the wall between two bubbles is `f_i = f_j`, a sphere whose curvature is
-  `1/r_i − 1/r_j`, the Young–Laplace pressure difference.
+The result is a local optimum with every Steiner point a 120° junction. It is
+not a certified optimum; GeoSteiner computes exact planar trees. The panel
+reports the ratio of tree length to MST length. Gilbert and Pollak conjectured
+that in the plane this ratio is never below √3/2 ≈ 0.866; that conjecture is
+generally regarded as still open.
 
-When two touching bubbles sit at the distance `d² = r_i² + r_j² − r_i r_j`,
-their three films meet at exactly 120°, which is the standard double bubble.
-The simulation holds every pair of touching bubbles at that distance, so each
-triple junction is at 120° as well.
+### Bubble physics (`src/sim/BubbleCluster.cpp`)
 
-Each bubble's radius is adjusted until its cell volume, estimated by
-stratified Monte Carlo, matches its target volume. Weak cohesion brings
-bubbles into contact, which lowers the total area. The total area itself is
-estimated by sampling every outer film and every wall.
+A reduced model in which **every film is a piece of a sphere**:
 
-**Rendering** is an analytic ray tracer in a fragment shader:
+- **Cells.** Bubble *i* has the function `fᵢ(x) = (|x − cᵢ|² − rᵢ²)/rᵢ`, and
+  each point belongs to the cell with the smallest *f* (the air has f = 0).
+  This is a power diagram divided by radius.
+- **Films.** Outer films are `fᵢ = 0`. Walls are `fᵢ = fⱼ`, spheres with the
+  Young–Laplace curvature `1/rᵢ − 1/rⱼ`.
+- **Plateau springs.** Touching bubbles are pulled to
+  `d² = rᵢ² + rⱼ² − rᵢrⱼ`. That is inversive distance ½, at which the films
+  meet at exactly 120°: the standard double bubble, and 120° triple lines in
+  clusters.
+- **Volume.** Radii adapt until each cell's Monte Carlo volume matches its
+  target, so squeezed bubbles bulge.
+- **Cohesion.** Weak cohesion brings bubbles into contact.
+- **Area.** Total film area is measured by sampling every outer film and wall.
 
-- **Film crossings.** Along a ray every `f_i` is quadratic, so the next film
-  is the first root of `f_cell − f_k`. That is O(N) work per film crossed.
-- **Interference colour.** Each film gets the Airy reflectance of a water
-  film (n = 1.33) for s and p polarisation at 24 wavelengths. The result is
-  converted to sRGB with the CIE 1931 colour-matching functions (Wyman et al.
-  2013 fit).
-- **Film thickness.** Gravity drains the film, so it thins towards the top and
-  black film appears at high *Drainage*. Domain-warped noise stirs it.
-- **Plateau borders.** The liquid channels at triple junctions are drawn as
-  glassy highlights.
-- **Environments.** Studio softboxes on a black backdrop (the classic bubble
-  photograph), a park in daylight, or a sunset. Output is ACES tone-mapped.
-- **Speed.** *Resolution* traces at a fraction of the window size and scales
-  the image up smoothly. On large or high-DPI windows, 75 % or 50 % roughly
-  doubles the frame rate. *Quality* adds 2 or 4 samples per pixel for
-  smoother edges.
+This is not a gradient flow of the area, and in large clusters real films are
+not exactly spherical. Coarsening, rupture and drainage flow are not modelled.
+
+### Rendering (`kBubbleFS` in `src/render/Shaders.cpp`)
+
+An analytic ray tracer in a fragment shader:
+
+- **Film crossings.** Along a ray every *f* is quadratic, so the next film is
+  the first root of `f_cell − f_k`.
+- **No refraction.** A soap film is under a micron thick, so a ray leaves it
+  parallel to itself with a negligible sideways shift. Transmitted rays go
+  straight on.
+- **Reflection.** At each film the renderer adds the environment's reflection
+  weighted by the **Airy thin-film reflectance**: water, n = 1.33, s and p
+  polarisation, 24 wavelengths, CIE 1931 colour matching, sRGB. It passes on
+  `1 − R` of the light.
+- **Thickness.** A procedural model with gravity drainage and swirling noise.
+- **Extras.** Plateau borders are a shading effect. The studio, park and
+  sunset environments are procedural, and the output uses an ACES filmic
+  tone curve.
+
+## Credits
+
+The algorithms and the physics come from the published work listed in
+[docs/ALGORITHMS.md § References](docs/ALGORITHMS.md#references):
+
+| Topic | References |
+|---|---|
+| Steiner trees | Gilbert & Pollak; Smith; Hwang, Richards & Winter |
+| Relaxation and spanning trees | Weiszfeld; Kruskal; Prim |
+| Plateau's laws and bubble clusters | Plateau; Taylor; Hutchings, Morgan, Ritoré & Ros; Sullivan |
+| Spheres and inversive distance | Coxeter |
+| Rendering soap bubbles | Glassner; Iwasaki, Matsuzawa & Nishita |
+| Thin-film optics | Born & Wolf |
+| Colour | Wyman, Sloan & Shirley's CIE fit; the sRGB standard |
+| Tone mapping | Narkowicz's ACES fit |
+
+This project shares no code with those works, except the GLSL noise hash.
+That hash is adapted from David Hoskins' *Hash without Sine*
+(<https://www.shadertoy.com/view/4djSRW>), Copyright © 2014 David Hoskins,
+MIT License.
 
 ## Source layout
 
