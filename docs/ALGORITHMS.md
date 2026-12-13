@@ -352,7 +352,9 @@ The channel's actual refraction is not traced.
 ### Environment, camera and image
 
 - **Environments** are procedural:
-  - **Studio:** four rectangular softboxes and a dim overhead bounce. The
+  - **Studio:** four rectangular softboxes and a broad, soft overhead
+    diffuser, so the swirling film colours show across the upper half of
+    each bubble and not only in the softbox reflections. The
     backdrop seen directly is black, as in bubble photography: the lights
     appear only in reflections.
   - **Park and sunset:** a sky gradient, fBm clouds, a ground plane, a noise

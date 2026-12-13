@@ -21,7 +21,7 @@ tracks tree length or film area as the structure settles.
 
 | | |
 |---|---|
-| ![Soap bubble cluster, studio](docs/gallery/bubbles-cluster-studio.jpg)<br>**Bubble cluster** · Studio · thin-film colours reflecting the softboxes | ![Triple bubble, studio](docs/gallery/bubbles-triple-studio.jpg)<br>**Triple bubble** · Studio · three walls meet at 120° along one line |
+| ![Soap bubble cluster, studio](docs/gallery/bubbles-cluster-studio.jpg)<br>**Bubble cluster** · Studio · swirling thin-film colours | ![Triple bubble, studio](docs/gallery/bubbles-triple-studio.jpg)<br>**Triple bubble** · Studio · three walls meet at 120° along one line |
 | ![Double bubble, studio](docs/gallery/bubbles-double-studio.jpg)<br>**Double bubble** · Studio · the wall bulges into the larger bubble | ![Compact foam, park](docs/gallery/bubbles-foam-park.jpg)<br>**Compact foam** · Park · internal walls and Plateau borders |
 | ![Bubble cluster, sunset](docs/gallery/bubbles-cluster-sunset.jpg)<br>**Bubble cluster** · Sunset | ![Steiner tree, 2D random](docs/gallery/steiner2d-random.jpg)<br>**Steiner tree · 2D** · 30 random points (dashed: MST) |
 | ![Steiner tree, 2D ladder](docs/gallery/steiner2d-ladder.jpg)<br>**Steiner tree · 2D** · ladder, with full Steiner trees across square cells | ![Steiner tree, 2D ring](docs/gallery/steiner2d-ring.jpg)<br>**Steiner tree · 2D** · ring with inner points |

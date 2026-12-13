@@ -287,7 +287,10 @@ vec3 envStudio(vec3 d) {
     col += vec3(1.0) * 1.4 * softbox(d, normalize(vec3(0.15, 0.95, -0.30)), vec2(0.55, 0.55), 0.1);
     col += vec3(1.00, 0.88, 0.75) * 2.5 * softbox(d, normalize(vec3(-0.25, 0.05, -0.95)), vec2(0.30, 0.16), 0.02);
     col += vec3(0.05, 0.045, 0.04) * (1.0 - smoothstep(-0.7, -0.05, d.y));
-    col += vec3(0.22, 0.23, 0.26) * smoothstep(-0.1, 0.9, d.y);   // large dim overhead bounce
+    // A broad, soft overhead diffuser (as in bubble photography), so the
+    // swirling interference colours show across the films, not only in the
+    // reflections of the small softboxes.
+    col += vec3(0.95, 0.97, 1.00) * 1.1 * smoothstep(-0.15, 0.85, d.y);
     return col;
 }
 
