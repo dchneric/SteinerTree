@@ -9,8 +9,11 @@ extern const char* kShapeVS;        // instanced screen-space capsules (lines an
 extern const char* kShapeFS;
 extern const char* kMeshVS;         // instanced spheres and cylinders (3D tree)
 extern const char* kMeshFS;
-extern const char* kBubbleFS;       // ray-traced thin-film bubble clusters
+// The bubble shaders are compiled as "#version 330 core" + kFilmCommonFS + body.
+extern const char* kFilmCommonFS;   // noise, thin-film reflectance, tone mapping
+extern const char* kBubbleFS;       // ray-traced thin-film bubble clusters (3D)
+extern const char* kBubble2DFS;     // flat bubble clusters seen from above
 
-constexpr int kWavelengths = 24;    // spectral samples in kBubbleFS
+constexpr int kWavelengths = 24;    // spectral samples in kFilmCommonFS
 
 }  // namespace shaders

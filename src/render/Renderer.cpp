@@ -55,7 +55,9 @@ bool Renderer::Init(std::string& error) {
     if (!bg_.Build(shaders::kFullscreenVS, shaders::kBackgroundFS, "background", error)) return false;
     if (!shape_.Build(shaders::kShapeVS, shaders::kShapeFS, "shapes", error)) return false;
     if (!mesh_.Build(shaders::kMeshVS, shaders::kMeshFS, "mesh", error)) return false;
-    if (!bubble_.Build(shaders::kFullscreenVS, shaders::kBubbleFS, "bubbles", error)) return false;
+    const std::string head = std::string("#version 330 core\n") + shaders::kFilmCommonFS;
+    if (!bubble_.Build(shaders::kFullscreenVS, (head + shaders::kBubbleFS).c_str(), "bubbles", error)) return false;
+    if (!bubble2_.Build(shaders::kFullscreenVS, (head + shaders::kBubble2DFS).c_str(), "bubbles 2D", error)) return false;
     wl_ = SpectralWeights(shaders::kWavelengths);
 
     // Shape quad + per-instance data.
@@ -396,6 +398,39 @@ void Renderer::DrawBubbles(const BubbleCluster& c, const OrbitCamera& cam, const
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, w_, h_);
     }
+}
+
+void Renderer::DrawBubbles2D(const BubbleCluster& c, const Map2D& m, const BubbleLook& look, float time, float swirlT,
+                             int hover) {
+    const auto& B = c.Bubbles();
+    float b[32 * 4] = {}, info[32 * 4] = {};
+    int n = std::min((int)B.size(), 32);
+    for (int i = 0; i < n; ++i) {
+        b[4 * i + 0] = (float)B[i].c.x;
+        b[4 * i + 1] = (float)B[i].c.y;
+        b[4 * i + 3] = (float)B[i].r;
+        info[4 * i + 0] = B[i].seed;
+        info[4 * i + 1] = B[i].thick;
+        info[4 * i + 2] = (float)std::max(0.0, B[i].age - B[i].delay);
+    }
+    bubble2_.Use();
+    bubble2_.SetVec2("uView", (float)w_, (float)h_);
+    bubble2_.SetVec3("uMap", (float)m.scale, (float)m.ox, (float)m.oy);
+    bubble2_.SetFloat("uPx", 1.0f);
+    bubble2_.SetInt("uN", n);
+    bubble2_.SetVec4Array("uB", b, 32);
+    bubble2_.SetVec4Array("uInfo", info, 32);
+    bubble2_.SetVec3Array("uWl", wl_.data(), shaders::kWavelengths);
+    bubble2_.SetFloat("uTime", time);
+    bubble2_.SetFloat("uSwirlT", swirlT);
+    bubble2_.SetFloat("uThick", look.thickness);
+    bubble2_.SetFloat("uDrain", look.drainage);
+    bubble2_.SetFloat("uExposure", look.exposure);
+    bubble2_.SetFloat("uBorder", look.border);
+    bubble2_.SetInt("uEnv", look.env);
+    bubble2_.SetInt("uHover", hover);
+    glDisable(GL_BLEND);
+    gl::DrawFullscreenTriangle();
 }
 
 void Renderer::DrawChart(const std::vector<float>& data, float ref, float x, float y, float w, float h, float time) {

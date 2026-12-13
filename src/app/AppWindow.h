@@ -32,7 +32,9 @@ private:
     void NewCluster();
     void ResetView();
     Map2D CurrentMap() const;
+    Map2D BubbleMap() const;
     SteinerSolver& Solver() { return st_.mode == kSteiner3D ? solver3_ : solver2_; }
+    BubbleCluster& Cluster() { return st_.mode == kBubbles2D ? bubbles2_ : bubbles_; }
     OrbitCamera& Cam() { return st_.mode == kBubbles ? camB_ : cam3_; }
 
     HWND main_ = nullptr, view_ = nullptr;
@@ -41,8 +43,10 @@ private:
     ControlPanel panel_;
     AppState st_;
     SteinerSolver solver2_, solver3_;
-    BubbleCluster bubbles_;
+    BubbleCluster bubbles_, bubbles2_;
     OrbitCamera cam3_, camB_;
+    double viewExt2_ = 2.5, zoom2_ = 1.0;   // flat bubble view: smoothed cluster extent, user zoom
+    int hoverBubble_ = -1;
     std::mt19937 rng_{std::random_device{}()};
     double genAspect_ = 1.6;
     std::vector<float> history_;

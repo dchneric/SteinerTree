@@ -69,7 +69,7 @@ private:
     std::vector<Check> checks_;
     std::vector<HWND> headers_;
     int scroll_ = 0, contentH_ = 0;
-    HWND mode_ = nullptr, layout2_ = nullptr, layout3_ = nullptr, preset_ = nullptr, env_ = nullptr, quality_ = nullptr,
+    HWND mode_ = nullptr, layout2_ = nullptr, layout3_ = nullptr, preset_ = nullptr, preset2_ = nullptr, env_ =nullptr, quality_ = nullptr,
          resolution_ = nullptr;
     HWND fullscreen_ = nullptr, status_ = nullptr, help_ = nullptr;
 };

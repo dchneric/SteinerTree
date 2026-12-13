@@ -159,23 +159,12 @@ void main() {
 )GLSL";
 
 // ---------------------------------------------------------------------------
-// Bubble clusters, ray traced analytically.
-//
-// Every film is a sphere (or plane) in the family f_i = f_j or f_i = 0 with
-// f_i(x) = (|x - c_i|^2 - r_i^2) / r_i, so along a ray every f_i is a quadratic
-// in t. The ray starts in the cell with the smallest f (or the air, f = 0) and
-// the next film is the first root of f_cell - f_k for any other cell k: O(N)
-// work per film crossed. Films are too thin to bend light, so the ray goes
-// straight on; at each film we add the reflected environment weighted by the
-// thin-film reflectance and pass on the rest.
+// Shared by both bubble shaders (each is "#version" + kFilmCommonFS + its body).
 //
 // Thin-film colour: Airy reflectance of a water film (n = 1.33) in air for s
 // and p polarisation at 24 wavelengths, converted to RGB with the CIE 1931
 // matching functions (uWl holds the per-wavelength RGB weights, normalised so
-// that a flat spectrum is white). Thickness: gravity drains the film, so it
-// thins from bottom to top; it is stirred by drifting, domain-warped noise.
-// Plateau borders (the liquid channels where three films meet) are drawn
-// near each triple junction. See docs/ALGORITHMS.md for the full description.
+// that a flat spectrum is white).
 //
 // hash13() is adapted from "Hash without Sine" by David Hoskins
 // (https://www.shadertoy.com/view/4djSRW), under the MIT License:
@@ -199,21 +188,10 @@ void main() {
 //   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 //   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 //   SOFTWARE.
-const char* kBubbleFS = R"GLSL(#version 330 core
-out vec4 fragColor;
-uniform vec2 uView;
-uniform vec3 uCamPos, uCamRight, uCamUp, uCamFwd;
-uniform float uTanHalfFov;
-uniform int uN;
-uniform vec4 uB[16];      // centre, radius
-uniform vec4 uInfo[16];   // pattern seed, thickness multiplier, age (s), unused
-uniform vec3 uWl[24];
-uniform float uTime, uSwirlT, uThick, uDrain, uExposure, uBorder;
-uniform int uEnv, uSpp;
-uniform vec3 uSun;
-
+const char* kFilmCommonFS = R"GLSL(
 #define NW 24
 const float PI = 3.14159265;
+uniform vec3 uWl[24];
 
 float hash13(vec3 p) {
     p = fract(p * 0.1031);
@@ -237,6 +215,57 @@ float fbm(vec3 p) {
     }
     return s / 0.9375;
 }
+
+vec3 filmReflect(float dnm, float cosi) {
+    const float n = 1.33;
+    float sin2t = (1.0 - cosi * cosi) / (n * n);
+    float cost = sqrt(max(1.0 - sin2t, 0.0));
+    float rs = (cosi - n * cost) / (cosi + n * cost);
+    float rp = (n * cosi - cost) / (n * cosi + cost);
+    float rs2 = rs * rs, rp2 = rp * rp;
+    float k = 4.0 * PI * n * dnm * cost;
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < NW; i++) {
+        float lam = 390.0 + float(i) * (310.0 / float(NW - 1));
+        float c = cos(k / lam);
+        float Rs = 2.0 * rs2 * (1.0 - c) / (1.0 + rs2 * rs2 - 2.0 * rs2 * c);
+        float Rp = 2.0 * rp2 * (1.0 - c) / (1.0 + rp2 * rp2 - 2.0 * rp2 * c);
+        acc += uWl[i] * (0.5 * (Rs + Rp));
+    }
+    acc = max(acc, 0.0);
+    // The CIE-to-sRGB conversion slightly overshoots the gamut; pull it back a touch.
+    acc = mix(vec3(dot(acc, vec3(0.2126, 0.7152, 0.0722))), acc, 0.85);
+    return clamp(acc, 0.0, 1.0);
+}
+
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+)GLSL";
+
+// ---------------------------------------------------------------------------
+// Bubble clusters, ray traced analytically.
+//
+// Every film is a sphere (or plane) in the family f_i = f_j or f_i = 0 with
+// f_i(x) = (|x - c_i|^2 - r_i^2) / r_i, so along a ray every f_i is a quadratic
+// in t. The ray starts in the cell with the smallest f (or the air, f = 0) and
+// the next film is the first root of f_cell - f_k for any other cell k: O(N)
+// work per film crossed. Films are too thin to bend light, so the ray goes
+// straight on; at each film we add the reflected environment weighted by the
+// thin-film reflectance (kFilmCommonFS) and pass on the rest. Thickness:
+// gravity drains the film, so it thins from bottom to top; it is stirred by
+// drifting, domain-warped noise. Plateau borders (the liquid channels where
+// three films meet) are drawn near each triple junction. See
+// docs/ALGORITHMS.md for the full description.
+const char* kBubbleFS = R"GLSL(
+out vec4 fragColor;
+uniform vec2 uView;
+uniform vec3 uCamPos, uCamRight, uCamUp, uCamFwd;
+uniform float uTanHalfFov;
+uniform int uN;
+uniform vec4 uB[16];      // centre, radius
+uniform vec4 uInfo[16];   // pattern seed, thickness multiplier, age (s), unused
+uniform float uTime, uSwirlT, uThick, uDrain, uExposure, uBorder;
+uniform int uEnv, uSpp;
+uniform vec3 uSun;
 
 // --- Environments ----------------------------------------------------------
 
@@ -308,28 +337,6 @@ vec3 background(vec3 d) {
 }
 
 // --- Thin film -------------------------------------------------------------
-
-vec3 filmReflect(float dnm, float cosi) {
-    const float n = 1.33;
-    float sin2t = (1.0 - cosi * cosi) / (n * n);
-    float cost = sqrt(max(1.0 - sin2t, 0.0));
-    float rs = (cosi - n * cost) / (cosi + n * cost);
-    float rp = (n * cosi - cost) / (n * cosi + cost);
-    float rs2 = rs * rs, rp2 = rp * rp;
-    float k = 4.0 * PI * n * dnm * cost;
-    vec3 acc = vec3(0.0);
-    for (int i = 0; i < NW; i++) {
-        float lam = 390.0 + float(i) * (310.0 / float(NW - 1));
-        float c = cos(k / lam);
-        float Rs = 2.0 * rs2 * (1.0 - c) / (1.0 + rs2 * rs2 - 2.0 * rs2 * c);
-        float Rp = 2.0 * rp2 * (1.0 - c) / (1.0 + rp2 * rp2 - 2.0 * rp2 * c);
-        acc += uWl[i] * (0.5 * (Rs + Rp));
-    }
-    acc = max(acc, 0.0);
-    // The CIE-to-sRGB conversion slightly overshoots the gamut; pull it back a touch.
-    acc = mix(vec3(dot(acc, vec3(0.2126, 0.7152, 0.0722))), acc, 0.85);
-    return clamp(acc, 0.0, 1.0);
-}
 
 float filmThickness(vec3 p, int own) {
     vec4 B = uB[own], I = uInfo[own];
@@ -458,8 +465,6 @@ vec3 trace(vec3 ro, vec3 rd) {
     return col + thr * background(rd);
 }
 
-vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
-
 void main() {
     vec2 offs[4] = vec2[4](vec2(0.375, 0.125), vec2(0.875, 0.375), vec2(0.125, 0.625), vec2(0.625, 0.875));
     vec3 acc = vec3(0.0);
@@ -474,6 +479,120 @@ void main() {
     vec3 col = aces(acc / float(uSpp) * uExposure);
     vec2 uv = gl_FragCoord.xy / uView;
     col *= 1.0 - 0.22 * smoothstep(0.5, 1.15, length((uv - 0.5) * vec2(aspect, 1.0)));
+    col = pow(col, vec3(1.0 / 2.2));
+    col += (hash13(vec3(gl_FragCoord.xy, uTime * 60.0)) - 0.5) / 255.0;
+    fragColor = vec4(col, 1.0);
+}
+)GLSL";
+
+// ---------------------------------------------------------------------------
+// Flat bubble clusters (a bubble raft seen from above).
+//
+// Each pixel is a point p in the plane. The cell is the smallest of the f_i
+// (or the open water, f = 0); the distance to a wall between cells a and b is
+// about (f_b - f_a) / |grad f_b - grad f_a|, which gives anti-aliased film
+// lines of constant width. The liquid at a junction (the Plateau border)
+// fills the region where the product of the distances to the two nearest
+// walls is small: its sides are concave, like the curved triangles seen in
+// real two-dimensional foams. Inside a cell we see the bubble's cap, a
+// dome of radius r, with thin-film colour from the dome's slope and a
+// thickness that drains from the top of the dome to its foot.
+const char* kBubble2DFS = R"GLSL(
+out vec4 fragColor;
+uniform vec2 uView;       // render size in pixels
+uniform vec3 uMap;        // pixels per unit, origin x, origin y (pixels, y down)
+uniform float uPx;        // render pixels per window pixel
+uniform int uN;
+uniform vec4 uB[32];      // centre (x, y), unused, radius
+uniform vec4 uInfo[32];   // pattern seed, thickness multiplier, age (s), unused
+uniform float uTime, uSwirlT, uThick, uDrain, uExposure, uBorder;
+uniform int uEnv, uHover;
+
+vec3 sky(vec3 r) {
+    vec3 L1 = normalize(vec3(-0.45, 0.55, 0.70)), L2 = normalize(vec3(0.65, -0.35, 0.68));
+    vec3 lc = uEnv == 2 ? vec3(1.0, 0.70, 0.45) : (uEnv == 1 ? vec3(1.0, 0.97, 0.90) : vec3(1.0, 0.97, 0.92));
+    vec3 amb = uEnv == 2 ? mix(vec3(0.20, 0.10, 0.12), vec3(0.45, 0.30, 0.40), r.z)
+             : (uEnv == 1 ? mix(vec3(0.30, 0.42, 0.55), vec3(0.45, 0.62, 0.90), r.z)
+                          : mix(vec3(0.02, 0.022, 0.028), vec3(0.20, 0.21, 0.24), r.z));
+    // A broad soft panel overhead, so the interference colours show across the caps.
+    amb += (uEnv == 2 ? vec3(1.0, 0.75, 0.6) : vec3(0.95, 0.97, 1.0)) * 1.6 * smoothstep(0.35, 0.95, r.z);
+    float s1 = smoothstep(0.975, 0.990, dot(r, L1)), s2 = smoothstep(0.988, 0.996, dot(r, L2));
+    return amb + lc * (6.0 * s1) + vec3(0.85, 0.92, 1.0) * (2.5 * s2);
+}
+
+vec3 water(vec2 w) {
+    vec3 deep = uEnv == 2 ? vec3(0.030, 0.018, 0.020) : (uEnv == 1 ? vec3(0.015, 0.045, 0.060) : vec3(0.010, 0.012, 0.018));
+    vec3 hi = uEnv == 2 ? vec3(0.10, 0.05, 0.05) : (uEnv == 1 ? vec3(0.05, 0.12, 0.15) : vec3(0.035, 0.042, 0.060));
+    float n = fbm(vec3(w * 1.3, uTime * 0.05));
+    return mix(deep, hi, smoothstep(0.3, 0.8, n) * 0.6 + 0.2);
+}
+
+float capThickness(vec3 q, int own) {
+    vec4 I = uInfo[own];
+    float ang = I.x * 6.2831 + uSwirlT * 0.15;
+    float cs = cos(ang), sn = sin(ang);
+    vec3 qr = vec3(cs * q.x - sn * q.y, sn * q.x + cs * q.y, q.z);
+    vec2 w = vec2(fbm(qr * 1.6 + vec3(I.x * 17.0, uSwirlT * 0.20, 0.0)),
+                  fbm(qr * 1.6 + vec3(5.2, -uSwirlT * 0.17, I.x * 9.0)));
+    float nz = fbm(qr * 2.2 + vec3(w * 2.5, uSwirlT * 0.1) + vec3(0.0, 0.0, -uSwirlT * 0.25));
+    float f = clamp(q.z + 0.45 * (nz - 0.5), 0.0, 1.0);   // 0 at the foot of the dome, 1 at the top
+    float top = max(0.03, 1.0 - uDrain);
+    float base = uThick * I.y * (1.0 + 0.9 * exp(-I.z / 5.0));
+    return base * mix(1.7, top, pow(f, 0.9)) * (0.8 + 0.4 * nz);
+}
+
+void main() {
+    vec2 px = vec2(gl_FragCoord.x, uView.y - gl_FragCoord.y);
+    vec2 p = vec2(px.x - uMap.y, uMap.z - px.y) / uMap.x;
+
+    // The three smallest of f_i and the water (f = 0).
+    float f1 = 0.0, f2 = 1e9, f3 = 1e9;
+    int i1 = -1, i2 = -1, i3 = -1;
+    for (int i = 0; i < 32; i++) {
+        if (i >= uN) break;
+        vec2 d = p - uB[i].xy;
+        float f = (dot(d, d) - uB[i].w * uB[i].w) / uB[i].w;
+        if (f < f1) { f3 = f2; i3 = i2; f2 = f1; i2 = i1; f1 = f; i1 = i; }
+        else if (f < f2) { f3 = f2; i3 = i2; f2 = f; i2 = i; }
+        else if (f < f3) { f3 = f; i3 = i; }
+    }
+    vec2 g1 = i1 >= 0 ? 2.0 * (p - uB[i1].xy) / uB[i1].w : vec2(0.0);
+    vec2 g2 = i2 >= 0 ? 2.0 * (p - uB[i2].xy) / uB[i2].w : vec2(0.0);
+    vec2 g3 = i3 >= 0 ? 2.0 * (p - uB[i3].xy) / uB[i3].w : vec2(0.0);
+    float d12 = f2 < 1e8 ? (f2 - f1) / max(length(g2 - g1), 1e-6) * uMap.x : 1e6;   // pixels
+    float d13 = f3 < 1e8 ? (f3 - f1) / max(length(g3 - g1), 1e-6) * uMap.x : 1e6;
+
+    // Liquid: thin film lines plus concave Plateau borders at the junctions.
+    int own = i1 >= 0 ? i1 : (i2 >= 0 ? i2 : 0);
+    float w0 = max(0.75, 0.004 * uMap.x) * uPx;
+    float kb = uBorder * 1.6 * uB[own].w * uMap.x;
+    float L = min(d12 - w0, sqrt(max(d12, 0.0) * max(d13, 0.0)) - kb);
+    float cov = clamp(0.5 - L, 0.0, 1.0);
+    float depth = clamp(-L / max(kb * 0.5, 1.0), 0.0, 1.0);
+
+    vec3 col;
+    if (i1 >= 0) {
+        // The cap of bubble i1: a dome over its circle.
+        vec2 q2 = (p - uB[i1].xy) / uB[i1].w;
+        vec3 n = vec3(q2, sqrt(max(1.0 - dot(q2, q2), 0.0)));
+        float cosi = clamp(n.z, 1e-3, 1.0);
+        vec3 R = filmReflect(capThickness(n, i1), cosi);
+        vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
+        col = R * sky(r) + (1.0 - R) * water(p) * 0.8;
+        if (i1 == uHover) col += vec3(0.04, 0.05, 0.06);
+    } else {
+        col = water(p);
+        // A faint shadow around the raft.
+        col *= 1.0 - 0.35 * exp(-d12 / (0.08 * uMap.x));
+    }
+    // Liquid seen from above: a bright meniscus with a darker rim.
+    vec3 lq = mix(vec3(0.30, 0.33, 0.38), vec3(0.95, 0.97, 1.0), 0.55 + 0.45 * depth);
+    lq *= uEnv == 2 ? vec3(1.0, 0.85, 0.75) : vec3(1.0);
+    col = mix(col, lq, cov);
+
+    col = aces(col * uExposure);
+    vec2 uv = gl_FragCoord.xy / uView;
+    col *= 1.0 - 0.22 * smoothstep(0.5, 1.15, length((uv - 0.5) * vec2(uView.x / uView.y, 1.0)));
     col = pow(col, vec3(1.0 / 2.2));
     col += (hash13(vec3(gl_FragCoord.xy, uTime * 60.0)) - 0.5) / 255.0;
     fragColor = vec4(col, 1.0);

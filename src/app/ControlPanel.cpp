@@ -1,4 +1,4 @@
-#include "app/ControlPanel.h"
+﻿#include "app/ControlPanel.h"
 
 #include "sim/BubbleCluster.h"
 #include "sim/PointSets.h"
@@ -21,7 +21,8 @@ enum {
     ID_SLIDER0 = 200,
 };
 
-const unsigned M2 = 1, M3 = 2, MB = 4, MS = M2 | M3, MALL = 7;
+// Row masks, one bit per mode (1 << Mode).
+const unsigned M2 = 1, M3 = 2, MB3 = 4, MB2 = 8, MS = M2 | M3, MB = MB3 | MB2, MALL = 15;
 const int kX = 14, kW = ControlPanel::kWidth - 28;
 
 }  // namespace
@@ -110,7 +111,7 @@ void ControlPanel::Build() {
         26);
 
     Header(L"Mode", MALL);
-    mode_ = Combo(L"Simulation", ID_MODE, MALL, {L"Steiner tree · 2D", L"Steiner tree · 3D", L"Soap bubbles · 3D"});
+    mode_ = Combo(L"Simulation", ID_MODE, MALL, {L"Steiner tree · 2D", L"Steiner tree · 3D", L"Soap bubbles · 3D", L"Soap bubbles · 2D"});
 
     Header(L"Points", MS);
     layout2_ = Combo(L"Layout", ID_LAYOUT2, M2, {});
@@ -135,10 +136,14 @@ void ControlPanel::Build() {
     AddCheck(L"Steiner points", &st_->showSteiner, kX + half + 6, half);
 
     Header(L"Bubbles", MB);
-    preset_ = Combo(L"Start from", ID_PRESET, MB, {});
-    for (int i = 0; i < BubbleCluster::kPresetCount; ++i)
-        SendMessageW(preset_, CB_ADDSTRING, 0, (LPARAM)BubbleCluster::PresetName(i));
-    AddSlider(L"Bubbles", &st_->bubbles, 1, 16, 0, PanelCommand::NewCluster, MB);
+    preset_ = Combo(L"Start from", ID_PRESET, MB3, {});
+    preset2_ = Combo(L"Start from", ID_PRESET, MB2, {});
+    for (int i = 0; i < BubbleCluster::kPresetCount; ++i) {
+        SendMessageW(preset_, CB_ADDSTRING, 0, (LPARAM)BubbleCluster::PresetName(i, false));
+        SendMessageW(preset2_, CB_ADDSTRING, 0, (LPARAM)BubbleCluster::PresetName(i, true));
+    }
+    AddSlider(L"Bubbles", &st_->bubbles, 1, BubbleCluster::kMax3D, 0, PanelCommand::NewCluster, MB3);
+    AddSlider(L"Bubbles", &st_->bubbles2, 1, BubbleCluster::kMax2D, 0, PanelCommand::NewCluster, MB2);
     AddSlider(L"Cohesion", &st_->cohesion, 0, 3, 2, PanelCommand::None, MB);
     AddSlider(L"Air drift", &st_->drift, 0, 2, 2, PanelCommand::None, MB);
     BeginRow(MB, 36);
@@ -148,8 +153,8 @@ void ControlPanel::Build() {
 
     Header(L"Film and light", MB);
     env_ = Combo(L"Environment", ID_ENV, MB, {L"Studio · black backdrop", L"Park · daylight", L"Sunset"});
-    quality_ = Combo(L"Quality", ID_QUALITY, MB, {L"Fast · 1 sample", L"Smooth · 2 samples", L"Best · 4 samples"});
-    resolution_ = Combo(L"Resolution", ID_RESOLUTION, MB,
+    quality_ = Combo(L"Quality", ID_QUALITY, MB3, {L"Fast · 1 sample", L"Smooth · 2 samples", L"Best · 4 samples"});
+    resolution_ = Combo(L"Resolution", ID_RESOLUTION, MB3,
                         {L"100 % · sharpest", L"75 % · balanced", L"50 % · fast", L"35 % · fastest"});
     AddSlider(L"Thickness nm", &st_->look.thickness, 120, 1200, 0, PanelCommand::None, MB);
     AddSlider(L"Drainage", &st_->look.drainage, 0, 1, 2, PanelCommand::None, MB);
@@ -184,14 +189,14 @@ void ControlPanel::UpdateHelp() {
                L"Right-click: delete a point\n"
                L"Chart: tree length (dashed: MST)\n"
                L"Space pause · R new · M MST · S search\n"
-               L"1 2 3 mode · H panel · F11 full screen";
+               L"1-4 mode · H panel · F11 full screen";
         break;
     case kSteiner3D:
         text = L"Drag: orbit  ·  Wheel: zoom\n"
                L"Chart: tree length (dashed: MST)\n"
                L"Space pause · R new · M MST · S search\n"
                L"A auto-rotate · V reset view\n"
-               L"1 2 3 mode · H panel · F11 full screen";
+               L"1-4 mode · H panel · F11 full screen";
         break;
     case kBubbles:
         text = L"Drag: orbit  ·  Wheel: zoom\n"
@@ -199,7 +204,15 @@ void ControlPanel::UpdateHelp() {
                L"Chart: film area (dashed: separate spheres)\n"
                L"Space pause · R new · B add · P pop\n"
                L"E light · Q resolution\n"
-               L"1 2 3 mode · H panel · F11 full screen";
+               L"1-4 mode · H panel · F11 full screen";
+        break;
+    case kBubbles2D:
+        text = L"Click: blow a bubble  ·  Wheel: zoom\n"
+               L"Right-click a bubble: pop it\n"
+               L"Chart: film length (dashed: separate circles)\n"
+               L"Space pause · R new · B add · P pop\n"
+               L"E light · V reset zoom\n"
+               L"1-4 mode · H panel · F11 full screen";
         break;
     }
     SetWindowTextW(help_, text);
@@ -223,6 +236,7 @@ void ControlPanel::SyncAll() {
     SendMessageW(layout2_, CB_SETCURSEL, st_->layout2, 0);
     SendMessageW(layout3_, CB_SETCURSEL, st_->layout3, 0);
     SendMessageW(preset_, CB_SETCURSEL, st_->preset, 0);
+    SendMessageW(preset2_, CB_SETCURSEL, st_->preset, 0);
     SendMessageW(env_, CB_SETCURSEL, st_->look.env, 0);
     SendMessageW(quality_, CB_SETCURSEL, st_->quality, 0);
     SendMessageW(resolution_, CB_SETCURSEL, st_->resolution, 0);

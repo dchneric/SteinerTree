@@ -18,6 +18,12 @@
 // distance, and a weak cohesion brings separate bubbles into contact, which
 // lowers the total film area. The total area is estimated by sampling every
 // outer film and every wall.
+//
+// Flat clusters. With Reset(..., flat = true) the same model runs in the plane
+// z = 0: bubbles are discs, every film is a circular arc, "volume" is area and
+// "area" is total film length. The 120-degree distance is the same, because
+// the angle between two circles is the angle between the spheres in any plane
+// through both centres.
 #pragma once
 
 #include "core/Vec.h"
@@ -38,19 +44,25 @@ struct Bubble {
 
 class BubbleCluster {
 public:
-    static constexpr int kMax = 16;
+    static constexpr int kMax = 32;           // storage; see Capacity()
+    static constexpr int kMax3D = 16, kMax2D = 32;
     enum Preset { RandomCluster = 0, Double, Triple, Quad, Foam, Single, kPresetCount };
-    static const wchar_t* PresetName(int p);
+    static const wchar_t* PresetName(int p, bool flat = false);
 
-    void Reset(int count, int preset, unsigned seed);
+    void Reset(int count, int preset, unsigned seed, bool flat = false);
     void Step(double dt, double cohesion, double drift);
     void Add();
+    void AddAt(const V3& p);                      // flat clusters: blow a bubble at p
     void Pop(int index);
     int Pick(const V3& ro, const V3& rd) const;   // bubble under a ray, or -1
+    int PickPoint(const V3& p) const;             // bubble containing p, or -1
 
+    bool Flat() const { return flat_; }
+    int Capacity() const { return flat_ ? kMax2D : kMax3D; }
     const std::vector<Bubble>& Bubbles() const { return b_; }
-    double Area() const { return area_; }
-    double FreeArea() const;     // total area if every bubble were a separate sphere
+    double Area() const { return area_; }        // film area (flat: film length)
+    double FreeArea() const;     // total area if every bubble were a separate sphere (flat: circle)
+    double Extent() const;       // largest |c| + r
     int Walls() const { return walls_; }
     double MaxSpeed() const;
 
@@ -60,12 +72,16 @@ private:
         return (Len2(d) - b_[i].r * b_[i].r) / b_[i].r;
     }
     double TargetVolume(const Bubble& b) const;
+    double RadiusFor(double volume) const;
     void Measure();
+    void Measure2D();
+    Bubble Make(const V3& c, double rFinal, double delay);
     void Substep(double dt, double cohesion, double drift);
 
     std::vector<Bubble> b_;
     std::vector<char> adj_;      // kMax x kMax: the pair shares a wall
     double area_ = 0, time_ = 0;
     int walls_ = 0;
+    bool flat_ = false;
     std::mt19937 rng_{7};
 };

@@ -88,6 +88,17 @@ Map2D AppWindow::CurrentMap() const {
     return m;
 }
 
+// The flat bubble view follows the cluster as it grows; the wheel zooms on top.
+Map2D AppWindow::BubbleMap() const {
+    int w, h;
+    ClientSize(w, h);
+    Map2D m;
+    m.scale = std::min(w, h) * 0.5 / viewExt2_ * zoom2_;
+    m.ox = w * 0.5;
+    m.oy = h * 0.5;
+    return m;
+}
+
 // --- Scenes ----------------------------------------------------------------
 
 void AppWindow::NewPoints() {
@@ -105,7 +116,10 @@ void AppWindow::NewPoints() {
 
 void AppWindow::NewCluster() {
     history_.clear();
-    bubbles_.Reset((int)st_.bubbles, st_.preset, (unsigned)rng_());
+    bool flat = st_.mode == kBubbles2D;
+    Cluster().Reset((int)(flat ? st_.bubbles2 : st_.bubbles), st_.preset, (unsigned)rng_(), flat);
+    if (flat) viewExt2_ = std::max(1.2, Cluster().Extent() * 1.15);
+    hoverBubble_ = -1;
     swirlT_ = 0;
 }
 
@@ -118,6 +132,7 @@ void AppWindow::ResetView() {
     camB_.yaw = 0.35;
     camB_.pitch = 0.18;
     camB_.dist = 7.0;
+    zoom2_ = 1.0;
 }
 
 void AppWindow::SetMode(int mode) {
@@ -126,9 +141,9 @@ void AppWindow::SetMode(int mode) {
     panel_.Relayout();
     history_.clear();
     rotating_ = false;
-    dragTerminal_ = hover_ = -1;
-    if (mode == kBubbles) {
-        if (bubbles_.Bubbles().empty()) NewCluster();
+    dragTerminal_ = hover_ = hoverBubble_ = -1;
+    if (IsBubbleMode(mode)) {
+        if (Cluster().Bubbles().empty()) NewCluster();
     } else if (Solver().Terminals() == 0) {
         NewPoints();
     }
@@ -149,10 +164,10 @@ void AppWindow::Frame() {
     ++frameNo_;
 
     if (!st_.paused) {
-        if (st_.mode == kBubbles) {
-            bubbles_.Step(dt, st_.cohesion, st_.drift);
+        if (IsBubbleMode(st_.mode)) {
+            Cluster().Step(dt, st_.cohesion, st_.drift);
             swirlT_ += dt * st_.swirl;
-            if (frameNo_ % 2 == 0) history_.push_back((float)bubbles_.Area());
+            if (frameNo_ % 2 == 0) history_.push_back((float)Cluster().Area());
         } else {
             SteinerSolver& s = Solver();
             s.Frame((int)st_.speed, st_.search, (int)st_.trials);
@@ -162,7 +177,11 @@ void AppWindow::Frame() {
         }
         if (history_.size() > 600) history_.erase(history_.begin(), history_.begin() + (history_.size() - 600));
     }
-    if (st_.autoRotate && st_.mode != kSteiner2D && !rotating_) Cam().yaw += dt * 0.12;
+    if (st_.autoRotate && (st_.mode == kSteiner3D || st_.mode == kBubbles) && !rotating_) Cam().yaw += dt * 0.12;
+    if (st_.mode == kBubbles2D) {
+        double want = std::max(1.2, bubbles2_.Extent() * 1.15);
+        viewExt2_ += (want - viewExt2_) * std::min(1.0, dt * 1.2);
+    }
 
     int w, h;
     ClientSize(w, h);
@@ -186,9 +205,13 @@ void AppWindow::Frame() {
         renderer_.DrawBubbles(bubbles_, camB_, look, (float)time_, (float)swirlT_);
         break;
     }
+    case kBubbles2D:
+        renderer_.BeginWindow(w, h);
+        renderer_.DrawBubbles2D(bubbles2_, BubbleMap(), st_.look, (float)time_, (float)swirlT_, hoverBubble_);
+        break;
     }
     float cw = (float)S(300), ch = (float)S(110);
-    float ref = st_.mode == kBubbles ? (float)bubbles_.FreeArea() : (float)Solver().MstLength();
+    float ref = IsBubbleMode(st_.mode) ? (float)Cluster().FreeArea() : (float)Solver().MstLength();
     renderer_.DrawChart(history_, ref, w - cw - S(14), h - ch - S(14), cw, ch, (float)time_);
     gl_.Swap();
 
@@ -204,17 +227,20 @@ void AppWindow::Frame() {
 void AppWindow::UpdateStatus(double fps) {
     wchar_t buf[512];
     const wchar_t* run = st_.paused ? L"paused" : L"running";
-    if (st_.mode == kBubbles) {
-        double a = bubbles_.Area(), f = bubbles_.FreeArea();
+    if (IsBubbleMode(st_.mode)) {
+        BubbleCluster& c = Cluster();
+        double a = c.Area(), f = c.FreeArea();
+        bool flat = c.Flat();
         swprintf(buf, 512,
                  L"Bubbles %d  ·  shared walls %d\n"
-                 L"Film area  %.3f\n"
-                 L"As separate spheres  %.3f\n"
+                 L"%s  %.3f\n"
+                 L"%s  %.3f\n"
                  L"Saving  %.1f %%\n"
                  L"Motion  %.4f\n"
                  L"%.0f FPS  ·  %s",
-                 (int)bubbles_.Bubbles().size(), bubbles_.Walls(), a, f, f > 0 ? (1 - a / f) * 100 : 0.0,
-                 bubbles_.MaxSpeed(), fps, run);
+                 (int)c.Bubbles().size(), c.Walls(), flat ? L"Film length" : L"Film area", a,
+                 flat ? L"As separate circles" : L"As separate spheres", f, f > 0 ? (1 - a / f) * 100 : 0.0,
+                 c.MaxSpeed(), fps, run);
     } else {
         SteinerSolver& s = Solver();
         const wchar_t* phase = L"";
@@ -294,15 +320,17 @@ void AppWindow::SetFullscreen(bool on) {
 void AppWindow::OnPanelCommand(PanelCommand cmd) {
     switch (cmd) {
     case PanelCommand::ModeChanged: SetMode(st_.mode); break;
-    case PanelCommand::NewPoints: if (st_.mode != kBubbles) NewPoints(); break;
+    case PanelCommand::NewPoints: if (!IsBubbleMode(st_.mode)) NewPoints(); break;
     case PanelCommand::Restart:
-        if (st_.mode != kBubbles) { Solver().RestartFromMst(); history_.clear(); }
+        if (!IsBubbleMode(st_.mode)) { Solver().RestartFromMst(); history_.clear(); }
         break;
-    case PanelCommand::NewCluster: NewCluster(); break;
-    case PanelCommand::AddBubble: bubbles_.Add(); break;
+    case PanelCommand::NewCluster: if (IsBubbleMode(st_.mode)) NewCluster(); break;
+    case PanelCommand::AddBubble: if (IsBubbleMode(st_.mode)) Cluster().Add(); break;
     case PanelCommand::PopBubble: {
-        int n = (int)bubbles_.Bubbles().size();
-        if (n > 0) bubbles_.Pop(std::uniform_int_distribution<int>(0, n - 1)(rng_));
+        if (!IsBubbleMode(st_.mode)) break;
+        int n = (int)Cluster().Bubbles().size();
+        if (n > 0) Cluster().Pop(std::uniform_int_distribution<int>(0, n - 1)(rng_));
+        hoverBubble_ = -1;
         break;
     }
     case PanelCommand::ToggleFullscreen: SetFullscreen(!fullscreen_); break;
@@ -348,6 +376,7 @@ LRESULT AppWindow::HandleView(HWND hw, UINT msg, WPARAM wp, LPARAM lp) {
         if (LOWORD(lp) == HTCLIENT) {
             LPCWSTR cur = IDC_CROSS;
             if (st_.mode == kSteiner2D) cur = (hover_ >= 0 || dragTerminal_ >= 0) ? IDC_HAND : IDC_CROSS;
+            else if (st_.mode == kBubbles2D) cur = IDC_CROSS;
             else cur = rotating_ ? IDC_SIZEALL : IDC_ARROW;
             SetCursor(LoadCursorW(nullptr, cur));
             return TRUE;
@@ -375,6 +404,8 @@ LRESULT AppWindow::HandleView(HWND hw, UINT msg, WPARAM wp, LPARAM lp) {
                 solver2_.AddTerminal(p);
                 dragTerminal_ = solver2_.Terminals() - 1;
             }
+        } else if (st_.mode == kBubbles2D) {
+            bubbles2_.AddAt(BubbleMap().ToWorld(x, y));
         } else {
             rotating_ = true;
         }
@@ -395,6 +426,8 @@ LRESULT AppWindow::HandleView(HWND hw, UINT msg, WPARAM wp, LPARAM lp) {
             } else {
                 hover_ = solver2_.NearestTerminal(p, S(12) / m.scale);
             }
+        } else if (st_.mode == kBubbles2D) {
+            hoverBubble_ = bubbles2_.PickPoint(BubbleMap().ToWorld(x, y));
         } else if (rotating_) {
             OrbitCamera& c = Cam();
             c.yaw -= (x - lastX_) * 0.008;
@@ -429,12 +462,19 @@ LRESULT AppWindow::HandleView(HWND hw, UINT msg, WPARAM wp, LPARAM lp) {
             V3 ro, rd;
             camB_.Ray(x, y, w, h, ro, rd);
             bubbles_.Pop(bubbles_.Pick(ro, rd));
+        } else if (st_.mode == kBubbles2D) {
+            bubbles2_.Pop(bubbles2_.PickPoint(BubbleMap().ToWorld(x, y)));
+            hoverBubble_ = -1;
         }
         return 0;
     }
     case WM_MOUSEWHEEL: {
         if (st_.mode == kSteiner2D) return 0;
         float steps = GET_WHEEL_DELTA_WPARAM(wp) / (float)WHEEL_DELTA;
+        if (st_.mode == kBubbles2D) {
+            zoom2_ = std::clamp(zoom2_ * std::pow(1.1, (double)steps), 0.3, 4.0);
+            return 0;
+        }
         OrbitCamera& c = Cam();
         c.dist = std::clamp(c.dist * std::pow(0.9, (double)steps), 1.2, 25.0);
         return 0;
@@ -444,17 +484,18 @@ LRESULT AppWindow::HandleView(HWND hw, UINT msg, WPARAM wp, LPARAM lp) {
         case 'H': SetPanelVisible(!panelVisible_); break;
         case 'V': ResetView(); break;
         case VK_SPACE: st_.paused = !st_.paused; panel_.SyncAll(); break;
-        case 'R': st_.mode == kBubbles ? NewCluster() : NewPoints(); break;
+        case 'R': IsBubbleMode(st_.mode) ? NewCluster() : NewPoints(); break;
         case 'M': st_.showMst = !st_.showMst; panel_.SyncAll(); break;
         case 'S': st_.search = !st_.search; panel_.SyncAll(); break;
         case 'A': st_.autoRotate = !st_.autoRotate; panel_.SyncAll(); break;
-        case 'B': if (st_.mode == kBubbles) bubbles_.Add(); break;
-        case 'P': if (st_.mode == kBubbles) OnPanelCommand(PanelCommand::PopBubble); break;
+        case 'B': OnPanelCommand(PanelCommand::AddBubble); break;
+        case 'P': OnPanelCommand(PanelCommand::PopBubble); break;
         case 'E': st_.look.env = (st_.look.env + 1) % 3; panel_.SyncAll(); break;
         case 'Q': st_.resolution = (st_.resolution + 1) % 4; panel_.SyncAll(); break;
         case '1': SetMode(kSteiner2D); break;
         case '2': SetMode(kSteiner3D); break;
         case '3': SetMode(kBubbles); break;
+        case '4': SetMode(kBubbles2D); break;
         }
         return 0;
     }

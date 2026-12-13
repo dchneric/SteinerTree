@@ -5,6 +5,7 @@ This document describes what the app computes and where the code is:
 - [the Steiner tree optimiser](#1-steiner-trees)
 - [the bubble-cluster physics](#2-soap-bubble-clusters-physics)
 - [the bubble renderer](#3-soap-bubble-rendering)
+- [the 2D bubble mode](#4-soap-bubbles-in-2d)
 
 Numbers in square brackets refer to the [References](#references). The
 document also says where the app simplifies physics or mathematics. The goal
@@ -364,6 +365,76 @@ The channel's actual refraction is not traced.
 
 ---
 
+## 4. Soap bubbles in 2D
+
+*Code: `BubbleCluster` with `flat = true` (`Measure2D` in
+`src/sim/BubbleCluster.cpp`); `kBubble2DFS` in `src/render/Shaders.cpp`;
+`Renderer::DrawBubbles2D`.*
+
+### Physics: the same model in the plane
+
+The 2D mode runs the model of section 2 with every centre in the plane z = 0:
+
+| 3D | 2D |
+|---|---|
+| bubbles are balls | bubbles are discs |
+| films are spheres | films are circular arcs |
+| volume | area |
+| film area | film length |
+
+- **Cells and walls.** The formulas are the same. The wall between i and j is
+  the circle `fᵢ = fⱼ`, with curvature `1/rᵢ − 1/rⱼ`. In the plane that is the
+  2D Young–Laplace law: the pressure difference equals the tension times the
+  curvature.
+- **Same 120° distance.** The angle between two circles is the angle between
+  the spheres in any plane through both centres. So the Plateau spring keeps
+  `d² = rᵢ² + rⱼ² − rᵢrⱼ`, and touching bubbles meet at 120°.
+- **Known optima.** In the plane the least-perimeter double bubble is three
+  circular arcs meeting at 120° (Foisy et al. [28]). This model reproduces
+  that shape exactly. The least-perimeter triple bubble is six circular arcs
+  meeting at four points (Wichiramala [29]). The model forms the same
+  topology from circular arcs, with exact 120° angles where two bubbles meet
+  the outside. The angles at the interior junction are close to 120° but not
+  enforced exactly.
+- **Measurement.**
+  - Cell areas: a 24 × 24 jittered grid over each disc's bounding square.
+  - Outer arcs: 128 points on each circle.
+  - Wall arcs: 48 samples on the chord between the two crossing points. Each
+    sample is lifted onto the wall circle, weighted by `1/|cos|`, and kept if
+    no third bubble claims it.
+- **Size.** The 2D mode allows up to 32 bubbles (16 in 3D), because tracing
+  a flat cluster is cheap.
+
+The limits of section 2 still apply. Arcs of a real planar cluster are
+circular, as here, but a cluster of more than three bubbles has more freedom
+than this model, which ties every wall to its two bubbles' circles. So large
+clusters are close to, but not exactly, stationary.
+
+### Rendering: a bubble raft seen from above
+
+The flat cluster is drawn as a **bubble raft**: bubbles floating on water,
+seen from straight above, so the camera looks along the films' walls.
+
+- **Distances to the films.** Each pixel finds its three smallest *f* values,
+  including the water at f = 0. The first-order distance to the nearest wall
+  is `(f₂ − f₁)/|∇f₂ − ∇f₁|`. This draws every film as an anti-aliased line of
+  constant width.
+- **Plateau borders.** At a junction the liquid fills the region where
+  `√(d₁₂ · d₁₃) < k`, with d₁₂ and d₁₃ the distances to the two nearest walls
+  and k set by the *Plateau border* slider. Its edges are concave, like the
+  curved triangles of liquid seen at the vertices of real 2D foams.
+- **Cap films.** Inside cell i the top of the bubble is modelled as a dome of
+  radius rᵢ. Its normal gives the angle of incidence, and the Airy reflectance
+  of section 3 gives its colour, lit by an overhead panel and two small lights.
+  The thickness drains from the top of the dome to its foot and swirls with the
+  same domain-warped noise as in 3D.
+- **Water.** Light the cap passes on (`1 − R`) shows the dark water below.
+
+The domes ignore the fact that walls tilt the caps of squeezed bubbles. The
+render is a picture of the 2D model, not a 3D simulation of a raft.
+
+---
+
 ## References
 
 1. E. N. Gilbert and H. O. Pollak, "Steiner minimal trees," *SIAM Journal on
@@ -446,3 +517,9 @@ The channel's actual refraction is not traced.
     <https://www.shadertoy.com/view/4djSRW>
 27. K. Narkowicz, "ACES filmic tone mapping curve," 2016 (blog post).
     <https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/>
+28. J. Foisy, M. Alfaro, J. Brock, N. Hodges and J. Zimba, "The standard
+    double soap bubble in R² uniquely minimizes perimeter," *Pacific Journal
+    of Mathematics*, vol. 159, no. 1, pp. 47–59, 1993.
+    <https://msp.org/pjm/1993/159-1/p03.xhtml>
+29. W. Wichiramala, "Proof of the planar triple bubble conjecture," *Journal
+    für die reine und angewandte Mathematik*, vol. 567, pp. 1–49, 2004.

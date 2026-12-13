@@ -4,7 +4,7 @@ An interactive Windows app about minimal networks and minimal surfaces, built
 like the Gray-Scott app: plain Win32 plus OpenGL 3.3 core, no third-party
 dependencies, with a side panel of native controls.
 
-It has three modes. Each starts from random points and gradually finds the
+It has four modes. Each starts from random points and gradually finds the
 structure with the least total length or area.
 
 | Mode | Starts from | Converges to |
@@ -12,6 +12,7 @@ structure with the least total length or area.
 | **Steiner tree · 2D** | random terminals in the plane | a short network with 120° Steiner junctions (a soap film between two plates with pins) |
 | **Steiner tree · 3D** | random terminals in a cube | the same, in space |
 | **Soap bubbles · 3D** | random seed points blown into bubbles | a cluster that obeys Plateau's laws, ray traced with thin-film interference |
+| **Soap bubbles · 2D** | random seed points in the plane | a planar cluster of circular arcs meeting at 120°, drawn as a bubble raft seen from above |
 
 ## Gallery
 
@@ -25,7 +26,7 @@ tracks tree length or film area as the structure settles.
 | ![Bubble cluster, sunset](docs/gallery/bubbles-cluster-sunset.jpg)<br>**Bubble cluster** · Sunset | ![Steiner tree, 2D random](docs/gallery/steiner2d-random.jpg)<br>**Steiner tree · 2D** · 30 random points (dashed: MST) |
 | ![Steiner tree, 2D ladder](docs/gallery/steiner2d-ladder.jpg)<br>**Steiner tree · 2D** · ladder, with full Steiner trees across square cells | ![Steiner tree, 2D ring](docs/gallery/steiner2d-ring.jpg)<br>**Steiner tree · 2D** · ring with inner points |
 | ![Steiner tree, 2D clusters](docs/gallery/steiner2d-clusters.jpg)<br>**Steiner tree · 2D** · clustered points | ![Steiner tree, 3D random](docs/gallery/steiner3d-random.jpg)<br>**Steiner tree · 3D** · 20 random points in a cube |
-| ![Steiner tree, 3D cube frame](docs/gallery/steiner3d-cube-frame.jpg)<br>**Steiner tree · 3D** · points on a cube's corners and edges | |
+| ![Steiner tree, 3D cube frame](docs/gallery/steiner3d-cube-frame.jpg)<br>**Steiner tree · 3D** · points on a cube's corners and edges | ![Soap bubbles, 2D raft](docs/gallery/bubbles2d-raft.jpg)<br>**Soap bubbles · 2D** · 16 bubbles: arcs, 120° junctions, Plateau borders |
 
 ## Build
 
@@ -44,11 +45,12 @@ A prebuilt `SteinerTree.exe` is on the
 
 | Input | Action |
 |---|---|
-| 1 / 2 / 3 | Steiner 2D / Steiner 3D / bubbles |
+| 1 / 2 / 3 / 4 | Steiner 2D / Steiner 3D / bubbles 3D / bubbles 2D |
 | Click, drag (2D) | Add a terminal, move a terminal |
 | Right-click (2D) | Delete a terminal |
 | Drag, wheel (3D) | Orbit, zoom |
 | Right-click (bubbles) | Pop the bubble under the cursor |
+| Click, wheel (2D bubbles) | Blow a new bubble at the cursor, zoom |
 | Space | Pause |
 | R | New points or a new cluster |
 | M / S / A | MST overlay / topology search / auto-rotate |
@@ -57,7 +59,8 @@ A prebuilt `SteinerTree.exe` is on the
 | V, H, F11 | Reset view, hide the panel, full screen |
 
 The chart in the corner tracks tree length (dashed line: MST length) or total
-film area (dashed line: the area if every bubble were a separate sphere).
+film area (dashed line: the area if every bubble were a separate sphere). In
+the 2D bubble mode it tracks film length against separate circles.
 
 ## How it works
 
@@ -107,6 +110,15 @@ A reduced model in which **every film is a piece of a sphere**:
 This is not a gradient flow of the area, and in large clusters real films are
 not exactly spherical. Coarsening, rupture and drainage flow are not modelled.
 
+### Soap bubbles in 2D
+
+The same model with every centre in a plane: bubbles are discs, films are
+circular arcs, and the cluster minimises total film length for fixed areas.
+The 120° distance is unchanged, so the planar double bubble comes out exactly
+(Foisy et al. 1993). It is drawn as a bubble raft seen from above: film lines
+and concave Plateau borders found from the distance to the nearest walls, and
+each bubble's cap shaded with the same thin-film colour model.
+
 ### Rendering (`kBubbleFS` in `src/render/Shaders.cpp`)
 
 An analytic ray tracer in a fragment shader:
@@ -135,6 +147,7 @@ The algorithms and the physics come from the published work listed in
 | Steiner trees | Gilbert & Pollak; Smith; Hwang, Richards & Winter |
 | Relaxation and spanning trees | Weiszfeld; Kruskal; Prim |
 | Plateau's laws and bubble clusters | Plateau; Taylor; Hutchings, Morgan, Ritoré & Ros; Sullivan |
+| Planar bubble clusters | Foisy, Alfaro, Brock, Hodges & Zimba; Wichiramala |
 | Spheres and inversive distance | Coxeter |
 | Rendering soap bubbles | Glassner; Iwasaki, Matsuzawa & Nishita |
 | Thin-film optics | Born & Wolf |

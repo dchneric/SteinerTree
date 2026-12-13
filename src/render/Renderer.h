@@ -46,6 +46,7 @@ public:
     void DrawSteiner2D(const SteinerSolver& s, const Map2D& m, bool showMst, bool showSteiner, int hover, float time);
     void DrawSteiner3D(const SteinerSolver& s, const OrbitCamera& cam, bool showMst, bool showSteiner);
     void DrawBubbles(const BubbleCluster& c, const OrbitCamera& cam, const BubbleLook& look, float time, float swirlT);
+    void DrawBubbles2D(const BubbleCluster& c, const Map2D& m, const BubbleLook& look, float time, float swirlT, int hover);
     void DrawChart(const std::vector<float>& data, float ref, float x, float y, float w, float h, float time);
 
     // Instanced screen-space shapes (pixels, y down); flushed by FlushShapes.
@@ -64,7 +65,7 @@ private:
     void FlushMeshes(const OrbitCamera& cam);
     void EnsureMsaa(int w, int h);
 
-    Program bg_, shape_, mesh_, bubble_;
+    Program bg_, shape_, mesh_, bubble_, bubble2_;
     GLuint shapeVao_ = 0, quadVbo_ = 0, shapeInstVbo_ = 0;
     GLuint sphereVao_ = 0, sphereVbo_ = 0, sphereIbo_ = 0, sphereInstVbo_ = 0;
     GLuint cylVao_ = 0, cylVbo_ = 0, cylIbo_ = 0, cylInstVbo_ = 0;
