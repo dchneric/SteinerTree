@@ -37,6 +37,9 @@ build.cmd Release    # Release only
 Outputs `bin\Release\SteinerTree.exe`. Needs Visual Studio 2022 (or Build
 Tools) with the C++ desktop workload, and a GPU with OpenGL 3.3.
 
+A prebuilt `SteinerTree.exe` is on the
+[Releases page](https://github.com/dchneric/SteinerTree/releases).
+
 ## Controls
 
 | Input | Action |
